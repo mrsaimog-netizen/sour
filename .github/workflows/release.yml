@@ -1,45 +1,48 @@
-name: Build Windows .exe
+name: Build Windows launcher
 
 on:
   push:
-    branches: [ main ]
+    tags: ['v*']
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  build:
-    runs-on: windows-latest
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: stable
+      CARGO_TERM_COLOR: never
+
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+      - name: Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustc --version
+
+      - name: Build SourClient.exe
+        shell: pwsh
+        run: |
+          ./launcher-rs/package-portable.ps1 -Out "$env:RUNNER_TEMP\portable"
+
+      - name: Collect artifact
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw launcher-rs/tauri.conf.json | ConvertFrom-Json).version
+          $out = Join-Path $env:RUNNER_TEMP 'out'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\portable\SourClient.exe" (Join-Path $out "SourClient-$version.exe")
+          Get-ChildItem $out
+          "dir=$out" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@ea210d0e23211f760b2e6451d15b990017855cea # v4.6.2
         with:
-          toolchain: stable
-          target: x86_64-pc-windows-msvc
-
-      - name: Install Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Install cargo-tauri
-        run: cargo install cargo-tauri --version 2
-
-      - name: Install frontend dependencies
-        working-directory: ./launcher-rs
-        run: npm ci
-
-      - name: Build frontend
-        working-directory: ./launcher-rs
-        run: npm run build
-
-      - name: Build Tauri Windows .exe
-        working-directory: ./launcher-rs
-        run: cargo tauri build
-
-      - name: Upload .exe artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: sourclient-windows-exe
-          path: launcher-rs/target/release/*.exe
+          name: SourClient-windows-${{ steps.collect.outputs.version }}
+          path: ${{ steps.collect.outputs.dir }}/SourClient-*.exe
+          retention-days: 30
