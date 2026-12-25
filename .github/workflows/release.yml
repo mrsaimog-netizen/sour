@@ -46,3 +46,4 @@ jobs:
           name: SourClient-windows-${{ steps.collect.outputs.version }}
           path: ${{ steps.collect.outputs.dir }}/SourClient-*.exe
           retention-days: 30
+
